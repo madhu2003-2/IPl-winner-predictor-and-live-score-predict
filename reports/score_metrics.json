@@ -1,0 +1,12 @@
+{
+  "model_name": "random_forest",
+  "validation_mae": 17.187546003790775,
+  "mae": 21.79273701029728,
+  "rmse": 29.635035879065935,
+  "r2": 0.3396532145773371,
+  "baseline_projection_mae": 39.46090056575989,
+  "test_snapshots": 4301,
+  "test_matches": 243,
+  "residual_10th_percentile": -20.417351467976488,
+  "residual_90th_percentile": 45.32551388888888
+}
