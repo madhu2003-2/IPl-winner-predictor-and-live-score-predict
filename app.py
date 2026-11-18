@@ -45,7 +45,7 @@ st.caption(
 # DATA LOADING
 # ============================================================
 
-@st.cache_data(show_spinner="Loading IPL datasets...")
+@st.cache_data(max_entries=1, show_spinner="Loading IPL match data...")
 def get_matches():
     df = load_matches().copy()
 
@@ -62,7 +62,7 @@ def get_matches():
     return df
 
 
-@st.cache_data(show_spinner="Loading ball-by-ball dataset...")
+@st.cache_data(max_entries=1, show_spinner="Loading ball-by-ball data...")
 def get_balls():
     df = load_balls().copy()
 
@@ -97,10 +97,11 @@ def load_model_file(filename):
         return None
 
 
-def show_missing_model(filename, training_command):
+def show_missing_model(filename, training_notebook):
     st.warning(
         f"Model file not found: models/{filename}. "
-        f"Train it first using `{training_command}`."
+        f"To create it, open `{training_notebook}` and run its cells in order. "
+        "See the README for dataset and environment setup."
     )
 
 
@@ -155,13 +156,33 @@ def read_metric(filename, key):
         return None
 
 
+def read_report(filename):
+    """Load an optional JSON model report without interrupting the app."""
+    try:
+        with (REPORTS_DIR / filename).open("r", encoding="utf-8") as file:
+            return json.load(file)
+    except Exception:
+        return None
+
+
+def load_balls_for_page():
+    """Load the large ball-by-ball data only on pages that need it."""
+    try:
+        return get_balls()
+    except Exception as exc:
+        st.warning(
+            "Ball-by-ball data could not be loaded. Features that depend on it "
+            f"are unavailable. Details: {exc}"
+        )
+        return None
+
+
 # ============================================================
 # LOAD DATA
 # ============================================================
 
 try:
     matches = get_matches()
-    balls = get_balls()
 except Exception as exc:
     st.error(
         "The IPL datasets could not be loaded. Check the paths in "
@@ -266,11 +287,16 @@ if page == "Home Dashboard":
         valid_matches = matches.iloc[0:0].copy()
         winner_counts = pd.Series(dtype="int64")
 
+    home_balls = load_balls_for_page()
+
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("Total Matches", f"{len(matches):,}")
     col2.metric("Total Teams", f"{len(dataset_teams):,}")
     col3.metric("Seasons Covered", f"{season_count:,}")
-    col4.metric("Ball-by-ball Records", f"{len(balls):,}")
+    col4.metric(
+        "Ball-by-ball records",
+        f"{len(home_balls):,}" if home_balls is not None else "Unavailable",
+    )
 
     st.caption(f"Matches with a recorded winner: {len(valid_matches):,}")
 
@@ -282,7 +308,7 @@ if page == "Home Dashboard":
         st.subheader("🏆 Most Frequent Match Winners")
         if not winner_counts.empty:
             winner_chart = winner_counts.rename_axis("Team").rename("Matches Won")
-            st.bar_chart(winner_chart, use_container_width=True)
+            st.bar_chart(winner_chart)
         else:
             st.info("No valid match-winner records were found in the dataset.")
 
@@ -290,7 +316,7 @@ if page == "Home Dashboard":
         st.subheader("📅 Matches by Season")
         if not season_counts.empty:
             season_chart = season_counts.rename_axis(season_label).rename("Matches")
-            st.bar_chart(season_chart, use_container_width=True)
+            st.bar_chart(season_chart)
         else:
             st.info("Season or date information is not available in the dataset.")
 
@@ -313,7 +339,7 @@ if page == "Home Dashboard":
             ],
         }
     )
-    st.dataframe(feature_data, use_container_width=True, hide_index=True)
+    st.dataframe(feature_data, hide_index=True)
 
     if "date" in matches.columns and matches["date"].notna().any():
         min_date = matches["date"].min().date()
@@ -326,14 +352,14 @@ if page == "Home Dashboard":
 # ============================================================
 
 elif page == "Match Winner Prediction":
-    st.header("🏆 Match Winner Prediction")
+    st.header("🏆 Experimental pre-match winner estimate")
 
     artifact = load_model_file("winner_model.joblib")
 
     if artifact is None:
         show_missing_model(
             "winner_model.joblib",
-            "python -m src.train_models",
+            "src/train_models_notebook.ipynb",
         )
         st.stop()
 
@@ -439,11 +465,14 @@ elif page == "Match Winner Prediction":
 
             accuracy = read_metric("winner_metrics.json", "accuracy")
             if accuracy is not None:
-                st.caption(
-                    f"On recent held-out matches this model picked the winner "
-                    f"{accuracy:.0%} of the time. Pre-match IPL results are "
-                    "hard to predict, so treat this as a rough guide."
+                baseline = read_metric("winner_metrics.json", "majority_baseline_accuracy")
+                message = (
+                    f"On recent held-out matches, this model picked the winner "
+                    f"{accuracy:.0%} of the time."
                 )
+                if baseline is not None:
+                    message += f" The simple majority baseline was {baseline:.0%}."
+                st.caption(message + " Treat this as a rough guide, not a match forecast.")
 
         except Exception as exc:
             st.error(f"Prediction failed: {exc}")
@@ -461,7 +490,7 @@ elif page == "Final Score Prediction":
     if artifact is None:
         show_missing_model(
             "score_model.joblib",
-            "python -m src.train_models",
+            "src/train_models_notebook.ipynb",
         )
         st.stop()
 
@@ -611,7 +640,7 @@ elif page == "Live Win Probability":
     if artifact is None:
         show_missing_model(
             "live_match_win_model.joblib",
-            "python -m src.train_live_model",
+            "src/train_live_model_notebook.ipynb",
         )
         st.stop()
 
@@ -794,8 +823,8 @@ elif page == "Live Win Probability":
                 )
 
             st.warning(
-                "This model was trained on historical IPL matches. "
-                "match situation only."
+                "This model uses the historical match situation only. It does not "
+                "account for player availability, injuries or weather."
             )
 
         except Exception as exc:
@@ -813,6 +842,8 @@ elif page == "Head-to-Head Analysis":
         "Compare historical meetings between two IPL teams using "
         "your existing match and ball-by-ball datasets."
     )
+
+    balls = load_balls_for_page()
 
     col1, col2 = st.columns(2)
 
@@ -930,7 +961,7 @@ elif page == "Head-to-Head Analysis":
         st.info("No decisive meetings were found for these filters.")
 
     # Historical average innings scores from ball-by-ball data.
-    if not balls.empty and not pair_matches.empty:
+    if balls is not None and not balls.empty and not pair_matches.empty:
         if "match_id" in balls.columns and "innings" in balls.columns:
             selected_ids = pair_matches["match_id"].unique()
 
@@ -990,7 +1021,6 @@ elif page == "Head-to-Head Analysis":
 
                 st.dataframe(
                     pd.DataFrame(score_rows),
-                    use_container_width=True,
                     hide_index=True,
                 )
 
@@ -1020,7 +1050,6 @@ elif page == "Head-to-Head Analysis":
 
         st.dataframe(
             recent,
-            use_container_width=True,
             hide_index=True,
         )
 
@@ -1036,28 +1065,49 @@ elif page == "Head-to-Head Analysis":
 # ============================================================
 
 elif page == "Model Performance":
-    st.header("📈 Model Performance")
+    st.header("📈 Model performance")
+    st.caption("All figures are chronological held-out test results, not live-match guarantees.")
 
-    reports = [
-        ("Pre-match winner model", "winner_metrics.json"),
-        ("Final-score model", "score_metrics.json"),
-    ]
+    winner_metrics = read_report("winner_metrics.json")
+    st.subheader("Pre-match winner estimate")
+    if winner_metrics:
+        accuracy = winner_metrics.get("accuracy")
+        baseline = winner_metrics.get("majority_baseline_accuracy")
+        validation = winner_metrics.get("validation_accuracy")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Test accuracy", format_percentage(accuracy * 100))
+        c2.metric("Majority baseline", format_percentage(baseline * 100))
+        c3.metric("Improvement over baseline", f"{(accuracy - baseline) * 100:.2f} percentage points")
+        st.warning(
+            "The pre-match model improves only slightly on the majority baseline. "
+            "Use its probability as an experimental estimate."
+        )
+        st.caption(
+            f"Validation accuracy: {validation:.1%} · "
+            f"Held-out matches: {winner_metrics.get('test_matches', 'unknown')} · "
+            f"Test period: {winner_metrics.get('test_start_date', '?')} to "
+            f"{winner_metrics.get('test_end_date', '?')}"
+        )
+        with st.expander("View full winner-model report"):
+            st.json(winner_metrics)
+    else:
+        st.info("No saved winner-model report was found.")
 
-    for title, filename in reports:
-        path = REPORTS_DIR / filename
-
-        st.subheader(title)
-
-        if path.exists():
-            try:
-                with path.open("r", encoding="utf-8") as file:
-                    metrics = json.load(file)
-
-                st.json(metrics)
-            except Exception as exc:
-                st.warning(f"Could not read {filename}: {exc}")
-        else:
-            st.info(f"No saved report found: reports/{filename}")
+    score_metrics = read_report("score_metrics.json")
+    st.subheader("Final-score estimate")
+    if score_metrics:
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Mean absolute error", f"{score_metrics.get('mae', 0):.1f} runs")
+        c2.metric("Baseline error", f"{score_metrics.get('baseline_projection_mae', 0):.1f} runs")
+        c3.metric("R²", f"{score_metrics.get('r2', 0):.2f}")
+        st.caption(
+            f"Held-out snapshots: {score_metrics.get('test_snapshots', 'unknown')} · "
+            f"Held-out matches: {score_metrics.get('test_matches', 'unknown')}"
+        )
+        with st.expander("View full score-model report"):
+            st.json(score_metrics)
+    else:
+        st.info("No saved score-model report was found.")
 
     live_report = REPORTS_DIR / "live_match_win_metrics.txt"
 
@@ -1071,7 +1121,7 @@ elif page == "Model Performance":
     else:
         st.info(
             "The live model report is not available yet. Train the model "
-            "using `python -m src.train_live_model`."
+            "using `src/train_live_model_notebook.ipynb`. See the README for setup."
         )
 
     st.caption(
