@@ -1,0 +1,6 @@
+{
+  "parts": [
+    {"name": "ipl-assets-00.part", "sha256": "d0f6af973ec792248fc2ed9ff4ac2b513d95bcfe00134436bae590e86f73e3e3", "bytes": 18874368},
+    {"name": "ipl-assets-01.part", "sha256": "cee940343948acc13b74d7b8cdcc8fa85e4ea8a137348a4f2c694f0a600fc910", "bytes": 10059938}
+  ]
+}
