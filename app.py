@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from config import MODELS_DIR, REPORTS_DIR
+from config import BALLS_FILE, MODELS_DIR, REPORTS_DIR
 from src.data_utils import (
     load_matches,
     load_balls,
@@ -64,16 +64,17 @@ def get_matches():
 
 @st.cache_data(max_entries=1, show_spinner="Loading ball-by-ball data...")
 def get_balls():
-    df = load_balls().copy()
-
-    for col in ["batting_team", "bowling_team", "match_winner"]:
-        if col in df.columns:
-            df[col] = df[col].apply(
-                lambda x: normalize_team_name(x)
-                if pd.notna(x) and str(x).strip()
-                else x
-            )
-
+    # The dashboard only needs these four columns. Avoid loading the entire
+    # training dataset into the free hosting instance's limited memory.
+    if not BALLS_FILE.exists():
+        raise FileNotFoundError(f"Ball-by-ball dataset not found: {BALLS_FILE}")
+    columns = set(pd.read_csv(BALLS_FILE, nrows=0).columns)
+    required = {"match_id", "innings", "legal_ball", "batting_team", "bowling_team", "total_runs", "is_wicket"}
+    missing = required - columns
+    if missing:
+        raise ValueError(f"Ball-by-ball dataset is missing columns: {sorted(missing)}")
+    df = pd.read_csv(BALLS_FILE, usecols=["match_id", "innings", "batting_team", "total_runs"])
+    df["batting_team"] = df["batting_team"].map(normalize_team_name)
     return df
 
 
